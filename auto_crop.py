@@ -122,10 +122,21 @@ def detect_subtitle_region(video_path, n_samples=40):
     }
 
 
-def draw_preview(result, out_path):
-    """Save a preview image with the detected box drawn on a sample frame."""
-    img = result["frame"].copy()
-    x1, y1, x2, y2 = result["box"]
+def draw_box(frame, box, out_path):
+    """Save a copy of `frame` with the (x1, y1, x2, y2) box drawn on it."""
+    img = frame.copy()
+    x1, y1, x2, y2 = box
     cv2.rectangle(img, (x1, y1), (x2, y2), (0, 255, 0), max(2, img.shape[1] // 400))
     cv2.imwrite(out_path, img)
     return out_path
+
+
+def draw_preview(result, out_path):
+    """Save a preview image with the detected box drawn on a sample frame."""
+    return draw_box(result["frame"], result["box"], out_path)
+
+
+def middle_frame(video_path):
+    """A frame from the middle of the video, at original resolution (for manual crop preview)."""
+    frames = _sample_frames(video_path, 5)
+    return frames[len(frames) // 2]
