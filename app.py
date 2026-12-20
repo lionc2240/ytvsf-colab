@@ -41,8 +41,8 @@ def _watch():
     yield (*out, _videos_update())
 
 
-def _start_auto(url, video, pause):
-    if not job.start(lambda j: pipeline.run_auto(j, url, video or None, pause)):
+def _start_auto(url, video, pause, ai_check=False):
+    if not job.start(lambda j: pipeline.run_auto(j, url, video or None, pause, ai_check)):
         job.log("Đang có tác vụ chạy, đang theo dõi tác vụ đó.")
     yield from _watch()
 
@@ -97,6 +97,8 @@ with gr.Blocks(title="AutoVSF v2.0") as demo:
                              label="Hoặc chọn video đã tải (bỏ qua link, không tải lại)")
         refresh_btn = gr.Button("Làm mới danh sách", scale=1)
     pause = gr.Checkbox(value=False, label="Dừng sau khi nhận diện để tôi kiểm tra vùng crop trước khi trích xuất")
+    ai_check = gr.Checkbox(value=False, label="Nhờ AI (agy) kiểm tra vùng crop "
+                           "(tự bật khi độ tin cậy thấp; cần chạy cell cài agy)")
     with gr.Row():
         run_btn = gr.Button("Chạy tự động", variant="primary")
         stop_btn = gr.Button("Dừng", variant="stop")
@@ -128,8 +130,8 @@ with gr.Blocks(title="AutoVSF v2.0") as demo:
     watch_outputs = [log_box, status_box, preview, srt_file, top, bottom, left, right, videos]
     slider_inputs = [videos, top, bottom, left, right]
 
-    run_btn.click(_start_auto, [url, videos, pause], watch_outputs)
-    url.submit(_start_auto, [url, videos, pause], watch_outputs)
+    run_btn.click(_start_auto, [url, videos, pause, ai_check], watch_outputs)
+    url.submit(_start_auto, [url, videos, pause, ai_check], watch_outputs)
     manual_btn.click(_start_manual, slider_inputs, watch_outputs)
     stop_btn.click(_stop, None, None)
     refresh_btn.click(_videos_update, None, videos)

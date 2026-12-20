@@ -61,6 +61,7 @@ def detect_subtitle_region(video_path, n_samples=40):
       box        - (x1, y1, x2, y2) in original-resolution pixels
       vsf        - dict(top, bottom, left, right) in run_headless / VideoSubFinder convention
       frame      - a sampled BGR frame at original resolution (for preview)
+      sub_frames - up to 3 frames that show text in the band (or spread over the video if none)
     """
     frames = _sample_frames(video_path, n_samples)
     oh, ow = frames[0].shape[:2]
@@ -90,12 +91,14 @@ def detect_subtitle_region(video_path, n_samples=40):
             y1 -= 1
         while y2 < wh - 1 and keep[y2 + 1]:
             y2 += 1
-        xs1, xs2 = [], []
-        for boxes in all_boxes:
+        xs1, xs2, hit_frames = [], [], []
+        for fi, boxes in enumerate(all_boxes):
             for bx1, by1, bx2, by2 in boxes:
                 if by1 >= y1 - 2 and by2 <= y2 + 2:
                     xs1.append(bx1)
                     xs2.append(bx2)
+                    if not hit_frames or hit_frames[-1] != fi:
+                        hit_frames.append(fi)
         x1 = int(np.percentile(xs1, 1)) if xs1 else int(0.05 * ww)
         x2 = int(np.percentile(xs2, 99)) if xs2 else int(0.95 * ww)
         pad_y, pad_x = int(0.015 * wh), int(0.04 * ww)
@@ -103,8 +106,13 @@ def detect_subtitle_region(video_path, n_samples=40):
         x1, x2 = max(0, x1 - pad_x), min(ww, x2 + pad_x)
         box = tuple(int(v / scale) for v in (x1, y1, x2, y2))
     else:
+        hit_frames = []
         fy1, fy2, fx1, fx2 = FALLBACK
         box = (int(fx1 * ow), int(fy1 * oh), int(fx2 * ow), int(fy2 * oh))
+
+    # up to 3 frames spread over those that show subtitles (or over the whole video if none)
+    pool = hit_frames or list(range(len(frames)))
+    picks = sorted({pool[int(i * (len(pool) - 1) / 2)] for i in range(3)}) if len(pool) > 1 else pool
 
     bx1, by1, bx2, by2 = box
     bx2, by2 = min(bx2, ow), min(by2, oh)
@@ -119,6 +127,7 @@ def detect_subtitle_region(video_path, n_samples=40):
             "right": bx2 / ow,
         },
         "frame": frames[len(frames) // 2],
+        "sub_frames": [frames[i] for i in picks],
     }
 
 

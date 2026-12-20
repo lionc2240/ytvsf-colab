@@ -23,6 +23,7 @@ DRIVE_SUB_DIR = "/content/drive/MyDrive/AutoVSF/Subtitles"
 COOKIES_PATH = "/content/drive/MyDrive/www.youtube.com_cookies.txt"
 PREVIEW_TEMPLATE = "/tmp/ytvsf_preview_{}.jpg"
 VIDEO_EXTS = {".mp4", ".mkv", ".avi", ".mov", ".flv", ".webm"}
+AI_CONF_THRESHOLD = 0.3     # below this auto_crop confidence, agy is asked to double-check automatically
 
 _YT_RE = re.compile(r"^https?://(www\.|m\.|music\.)?(youtube\.com|youtu\.be)/\S+$", re.I)
 _BAD_NAME_CHARS = re.compile(r"[\\/⧸]")
@@ -346,7 +347,32 @@ def _extract(job, video, vsf):
     print(f"Hoàn thành. SRT đã lưu lên Drive: {drive_srt}")
 
 
-def run_auto(job, url, video=None, pause_after_detect=False, cookies=COOKIES_PATH):
+def _ai_refine(job, r, asked):
+    """Ask agy to double-check the detected crop. Returns the vsf to use (auto_crop's on any failure)."""
+    import agy_crop
+    if not agy_crop.available():
+        if asked:
+            print("Không tìm thấy agy, bỏ qua bước AI kiểm tra (chạy cell cài agy ở Bước 3b).")
+        return r["vsf"]
+    why = "theo yêu cầu" if asked else ("không tìm thấy sub" if not r["detected"]
+                                          else f"độ tin cậy thấp {r['confidence']:.0%}")
+    print(f"[2b/4] Nhờ AI (agy) kiểm tra vùng crop ({why})...")
+    job.set_stage("AI (agy) kiểm tra vùng crop")
+    try:
+        res = agy_crop.refine(r["sub_frames"], r["box"], on_proc=lambda p: setattr(job, "_proc", p))
+    except Exception as e:
+        job.check()                      # Stop pressed: raise Cancelled instead of reporting a failure
+        print(f"AI không trả kết quả dùng được, giữ vùng của auto_crop: {e}")
+        return r["vsf"]
+    job.check()
+    if res["ok"]:
+        print("AI xác nhận vùng crop hợp lý.")
+        return r["vsf"]
+    print("AI đề xuất vùng crop khác, dùng vùng của AI.")
+    return res["vsf"]
+
+
+def run_auto(job, url, video=None, pause_after_detect=False, ai_check=False, cookies=COOKIES_PATH):
     """Link (or an already downloaded `video`) -> auto crop -> extract -> SRT."""
     if video:
         if not os.path.isfile(video):
@@ -379,10 +405,17 @@ def run_auto(job, url, video=None, pause_after_detect=False, cookies=COOKIES_PAT
         print("Không tìm thấy vùng sub rõ ràng, dùng dải dưới cùng làm mặc định.")
     job.check()
 
+    vsf = r["vsf"]
+    if ai_check or not r["detected"] or r["confidence"] < AI_CONF_THRESHOLD:
+        vsf = _ai_refine(job, r, ai_check)
+        if vsf is not r["vsf"]:
+            job.set_vsf(vsf, preview_for(video, vsf))
+    job.check()
+
     if pause_after_detect:
         print("Đã dừng sau khi nhận diện. Chỉnh vùng crop nếu cần rồi bấm 'Chạy với vùng crop này'.")
         return
-    _extract(job, video, r["vsf"])
+    _extract(job, video, vsf)
 
 
 def run_manual(job, video, vsf):
